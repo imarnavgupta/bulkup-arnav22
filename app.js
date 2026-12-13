@@ -33,7 +33,7 @@ function today(){
  const t=intake(state,date),g=state.goals,pct=g?Math.round(t.kcal/g.kcal*100):0;
  const meals=state.meals.filter(m=>m.day===date).reverse();
  return `<h1>${date===dayKey()?'Today':'Food journal'}</h1><section class="hero"><div class="herohead"><div><span class="meta">Confirmed energy</span><b class="number">${Math.round(t.kcal)}</b><span class="muted">${g?'of '+g.kcal+' kcal':'kcal logged'}</span></div><div class="ring" style="--pct:${Math.min(pct,100)}%"><b>${g?pct+'%':'kcal'}</b></div></div><div class="macros">${['protein','carbs','fat'].map(k=>`<div><small>${k[0].toUpperCase()+k.slice(1)}</small><b>${t[k]} g</b></div>`).join('')}</div></section>
- <section class="card"><h2>Log a meal</h2><textarea id="mealText" maxlength="1000" aria-label="Meal description" placeholder="2 Bourbon biscuits and 180 ml Amul Kool">${esc(draft)}</textarea><p class="sub">Type or use the microphone on your iPhone keyboard.</p><div class="pair">${button('review','Review food','primary')}${button('manual','Manual entry')}</div></section>
+ <section class="card"><h2>Log a meal</h2><textarea id="mealText" maxlength="1000" aria-label="Meal description" placeholder="2 pancakes, 6 chicken momos and a Coke">${esc(draft)}</textarea><p class="sub">Type or use the microphone on your iPhone keyboard.</p><div class="pair">${button('review','Review food','primary')}${button('manual','Manual entry')}</div>${button('library','Search food library','wide')}</section>
  ${!g?`<div class="card row"><div><h3>Set your daily goal</h3><small>Gain, lose or maintain</small></div>${button('calculator','Set up')}</div>`:''}
  <div class="section row"><h2>Food journal</h2><small>${meals.length} ${meals.length===1?'meal':'meals'}</small></div><section class="card">${meals.length?meals.map(m=>`<div class="entry"><div class="row"><strong>${esc(m.title)}</strong>${button('editMeal','Edit','',m.id)}</div><small>${m.planned?'Planned':'Confirmed'} · ${totals(m.items).kcal} kcal · ${totals(m.items).protein} g protein</small>${m.planned&&m.day<=dayKey()?button('confirm','Mark as eaten','link',m.id):''}</div>`).join(''):'<p class="empty">Meals you save for this date appear here.</p>'}</section>`;
 }
@@ -64,16 +64,55 @@ function editMeal(existing,items,notes=[],planned=false,title=''){
  modal(existing?'Edit meal':'Review meal',txt('title','Meal',m.title||'Meal',1000)+dateInput(m.day)+select('status','Status',[['confirmed','Confirmed · eaten'],['planned','Planned']],m.planned?'planned':'confirmed')+
  notes.map(n=>`<p class="sub">${esc(n)}</p>`).join('')+
  items.map((v,i)=>`<fieldset class="card" data-item="${i}"><legend>Food ${i+1}</legend>${txt('name','Food name',v.name)}${txt('portion','Portion',v.portion)}<div class="pair">${metricKeys.map(k=>num(k,k==='kcal'?'Calories (kcal)':k+' (g)',v[k],0,20000)).join('')}</div>${button('removeItem','Remove food','link',String(i))}</fieldset>`).join('')+
- button('addItem','Add another food')+(existing?button('deleteMeal','Delete meal','danger'):''),()=>{
+ button('addItem','Add another food')+button('findFood','Search food library')+'<div id="libraryPanel"></div>'+(existing?button('deleteMeal','Delete meal','danger'):''),()=>{
  capture();if(!items.length)throw Error('Add at least one food.');if(!m.planned&&m.day>dayKey())throw Error('Future meals must stay planned.');
  commit(d=>{const idx=d.meals.findIndex(x=>x.id===m.id),record={...m,items};if(idx<0)d.meals.push(record);else d.meals[idx]=record;});draft='';render();notify('Meal saved');},'Save meal');
  }
  function capture(){const f=$('#form').elements;m.title=f.title.value.trim();m.day=f.date.value;m.planned=f.status.value==='planned';items=[...document.querySelectorAll('[data-item]')].map(el=>{let val=k=>el.querySelector('[name="'+k+'"]').value;return {name:val('name').trim(),portion:val('portion').trim(),...Object.fromEntries(metricKeys.map(k=>[k,+val(k)]))};});}
  draw();
  $('#fields').onclick=e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.act==='deleteMeal'&&confirm('Delete this meal?')){commit(d=>{d.meals=d.meals.filter(v=>v.id!==m.id);});$('#modal').close();return;}
+ if(b.dataset.act==='findFood')showLibrary($('#libraryPanel'),item=>{capture();items=items.filter(v=>v.name||v.kcal);items.push(item);if(!m.title||m.title==='Meal')m.title=item.name;draw();});
  if(['addItem','removeItem'].includes(b.dataset.act)){capture();if(b.dataset.act==='removeItem')items.splice(+b.dataset.id,1);else items.push(emptyFood());draw();}};
 }
 const emptyFood=()=>({name:'',portion:'1 serving',kcal:'',protein:0,carbs:0,fat:0});
+let libraryCache;
+async function showLibrary(panel, add) {
+ panel.textContent='Opening food library…';
+ try {
+   if(!libraryCache){
+     const response=await fetch('./food-library.json');
+     if(!response.ok)throw Error();
+     libraryCache=await response.json();
+   }
+ }catch{panel.textContent='Could not open the library. Reopen BulkUp online once to download it.';return;}
+ if(!panel.isConnected)return;
+ panel.innerHTML='<label>Find a food or brand<input type="search" autocomplete="off" placeholder="e.g. KFC, rajma, almond"></label><small role="status"></small><div class="libraryResults"></div><div class="libraryPortion"></div>';
+ const input=panel.querySelector('input'),results=panel.querySelector('.libraryResults'),status=panel.querySelector('small'),portion=panel.querySelector('.libraryPortion');
+ function choose(row){
+   const [name,serving,unit]=row;
+   portion.innerHTML='<label>'+esc(name)+' · Amount ('+unit+')<input type="number" step="any" min="0.1" max="10000" inputmode="decimal"></label><button type="button">Add to meal</button>';
+   const quantity=portion.querySelector('input');
+   quantity.value=serving;
+   portion.querySelector('button').onclick=()=>{
+     const amount=quantity.valueAsNumber;
+     if(!(amount>0&&amount<=10000)){quantity.focus();status.textContent='Enter an amount above 0 and up to 10000.';return;}
+     add({name,portion:amount+' '+unit,...Object.fromEntries(metricKeys.map((k,i)=>[k,round(row[3+i]*amount/100)]))});
+   };
+   quantity.scrollIntoView({block:'nearest'});
+ }
+ const key=s=>s.toLowerCase().replace(/[’']/g,'');
+ function filter(){
+   portion.replaceChildren(); results.replaceChildren();
+   const terms=key(input.value).trim().split(/\s+/); let count=0;
+   for(const row of libraryCache){
+     const name=key(row[0]);if(!terms.every(t=>name.includes(t)))continue;
+     const button=document.createElement('button');button.type='button';button.textContent=row[0];
+     button.onclick=()=>choose(row);results.append(button);if(++count===40)break;
+   }
+   status.textContent=count===40?'First 40 matches. Type to narrow the list.':count?count+' matches':'No matches. Try a simpler name.';
+ }
+ input.oninput=filter;filter();input.focus();
+}
 function record(kind,rid){
  let isWeight=kind==='weight',collection=isWeight?'weights':'workouts',old=state[collection].find(x=>x.id===rid);
  modal(isWeight?'Log body weight':'Log workout',dateInput(old?.day||date)+(isWeight?num('kg','Weight (kg)',old?.kg??'',20,400):txt('name','Exercise',old?.name||'')+num('kg','Load (kg) · 0 for bodyweight',old?.kg??'',0,1000)+`<div class="pair">${num('sets','Sets',old?.sets??1,1,100,1)}${num('reps','Reps per set',old?.reps??'',1,1000,1)}</div>`)+(old?button('deleteRecord','Delete entry','danger'):''),
@@ -107,6 +146,7 @@ function action(act,rid){
    for(const meal of state.meals.filter(m=>!m.planned).slice(-200))for(const item of meal.items)remembered.set(item.name.toLowerCase(),item);
    const r=parseMeal(raw,remembered);editMeal(null,r.items.length?r.items:[emptyFood()],r.notes,r.planned,raw);
  }else if(act==='manual')editMeal(null,[emptyFood()]);
+ else if(act==='library'){editMeal(null,[]);$('#fields [data-act="findFood"]').click();}
  else if(act==='editMeal'){const m=state.meals.find(v=>v.id===rid);editMeal({...m},m.items);}
  else if(act==='confirm')commit(d=>{d.meals.find(m=>m.id===rid).planned=false;});
  else if(act==='goals')goals();else if(act==='calculator')calculator();
