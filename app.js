@@ -33,7 +33,7 @@ function today(){
  const t=intake(state,date),g=state.goals,pct=g?Math.round(t.kcal/g.kcal*100):0;
  const meals=state.meals.filter(m=>m.day===date).reverse();
  return `<h1>${date===dayKey()?'Today':'Food journal'}</h1><section class="hero"><div class="herohead"><div><span class="meta">Confirmed energy</span><b class="number">${Math.round(t.kcal)}</b><span class="muted">${g?'of '+g.kcal+' kcal':'kcal logged'}</span></div><div class="ring" style="--pct:${Math.min(pct,100)}%"><b>${g?pct+'%':'kcal'}</b></div></div><div class="macros">${['protein','carbs','fat'].map(k=>`<div><small>${k[0].toUpperCase()+k.slice(1)}</small><b>${t[k]} g</b></div>`).join('')}</div></section>
- <section class="card"><h2>Log a meal</h2><textarea id="mealText" maxlength="1000" aria-label="Meal description" placeholder="2 eggs and 250 ml milk">${esc(draft)}</textarea><p class="sub">Type or use the microphone on your iPhone keyboard.</p><div class="pair">${button('review','Review food','primary')}${button('manual','Manual entry')}</div></section>
+ <section class="card"><h2>Log a meal</h2><textarea id="mealText" maxlength="1000" aria-label="Meal description" placeholder="2 Bourbon biscuits and 180 ml Amul Kool">${esc(draft)}</textarea><p class="sub">Type or use the microphone on your iPhone keyboard.</p><div class="pair">${button('review','Review food','primary')}${button('manual','Manual entry')}</div></section>
  ${!g?`<div class="card row"><div><h3>Set your daily goal</h3><small>Gain, lose or maintain</small></div>${button('calculator','Set up')}</div>`:''}
  <div class="section row"><h2>Food journal</h2><small>${meals.length} ${meals.length===1?'meal':'meals'}</small></div><section class="card">${meals.length?meals.map(m=>`<div class="entry"><div class="row"><strong>${esc(m.title)}</strong>${button('editMeal','Edit','',m.id)}</div><small>${m.planned?'Planned':'Confirmed'} · ${totals(m.items).kcal} kcal · ${totals(m.items).protein} g protein</small>${m.planned&&m.day<=dayKey()?button('confirm','Mark as eaten','link',m.id):''}</div>`).join(''):'<p class="empty">Meals you save for this date appear here.</p>'}</section>`;
 }
@@ -103,7 +103,9 @@ function action(act,rid){
  $('#fields').onclick=null;
  if(act==='review'){
    const raw=draft.trim();if(!raw){$('#mealText').focus();notify('Describe your meal first');return;}
-   const r=parseMeal(raw);editMeal(null,r.items.length?r.items:[emptyFood()],r.notes,r.planned,raw);
+   const remembered=new Map();
+   for(const meal of state.meals.filter(m=>!m.planned).slice(-200))for(const item of meal.items)remembered.set(item.name.toLowerCase(),item);
+   const r=parseMeal(raw,remembered);editMeal(null,r.items.length?r.items:[emptyFood()],r.notes,r.planned,raw);
  }else if(act==='manual')editMeal(null,[emptyFood()]);
  else if(act==='editMeal'){const m=state.meals.find(v=>v.id===rid);editMeal({...m},m.items);}
  else if(act==='confirm')commit(d=>{d.meals.find(m=>m.id===rid).planned=false;});

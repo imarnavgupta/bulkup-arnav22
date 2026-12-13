@@ -3,11 +3,38 @@ const metricKeys=['kcal','protein','carbs','fat'];
 const round=n=>Math.round(n*10)/10;
 const dayKey=(d=new Date())=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 const blank=()=>({version:1,goals:null,profile:null,meals:[],weights:[],workouts:[]});
-function parseMeal(raw){
+const snackNumber='(?:\\d+(?:\\.\\d+)?|half|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)';
+const snackUnit='(?:kilograms?|kg|grams?|g|millilit(?:er|re)s?|ml|lit(?:er|re)s?|l|pack(?:et)?s?|bottles?|biscuits?|pieces?|rolls?|bowls?|plates?|cups?|glasses|glass|servings?)';
+const snackAliases=SNACKS.map(f=>new RegExp('^(?:'+f[1]+')$'));
+const snackPattern=new RegExp('\\b(?:('+snackNumber+')\\s*('+snackUnit+')?\\s*(?:of\\s+)?)?('+SNACKS.map(f=>'(?:'+f[1]+')').join('|')+')\\b(?:\\s*\\(?\\s*(\\d+(?:\\.\\d+)?)\\s*(g|grams?|ml|kg)\\b\\)?(?=\\s*(?:$|[,;.!?+]|and\\b|with\\b|today\\b)))?','g');
+function extractSnacks(text,items,notes){
+  text=text.replace(/(\d+(?:\.\d+)?\s*(?:kg|grams?|g|ml))\s+(?:pack(?:et)?|bottle)(?:\s+of)?\b/g,'$1');
+  return text.replace(snackPattern,(hit,n,unit,name,suffix,suffixUnit,index)=>{
+    const f=SNACKS[snackAliases.findIndex(re=>re.test(name))];
+    const word=['one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve'].indexOf(n);
+    const qty=n==='half'?.5:word>=0?word+1:!n||n==='an'||n==='a'?1:Number(n);
+    const mass=/^(kg|kilograms?|g|grams?)$/.test(unit),volume=/^(ml|millilit(?:er|re)s?|lit(?:er|re)s?|l)$/.test(unit);
+    let amount=qty*f[4],label=f[2];
+    if(mass)amount=f[3]==='g'?qty*(unit.startsWith('k')?1000:1):0;
+    else if(volume)amount=f[3]==='ml'?qty*(unit.startsWith('l')?1000:1):0;
+    else if(unit?.startsWith('pack')&&label==='biscuit'){amount=qty*50;label='pack';}
+    else if(unit&&!unit.startsWith(label)&&!unit.startsWith('piece')&&!unit.startsWith('serving'))amount=0;
+    if(suffix)amount=((suffixUnit==='ml')===(f[3]==='ml'))?qty*Number(suffix)*(suffixUnit==='kg'?1000:1):0;
+    if(index>0&&'-/.'.includes(text[index-1]))amount=0;
+    if(amount<=0||amount>10000)notes.push('Check the amount or unit for '+f[0]+'. Enter grams or ml.');
+    else{
+      const portion=round(amount)+' '+f[3]+(!suffix&&!mass&&!volume?' (assumed '+qty+' '+label+(qty===1?'':'s')+')':'');
+      items.push({name:f[0],portion,...Object.fromEntries(metricKeys.map((k,i)=>[k,round(amount*f[i+5]/100)]))});
+    }
+    return ',';
+  });
+}
+
+function parseMeal(raw, remembered=new Map()){
   const words=['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve'];
-  const text=raw.toLowerCase().replace(/\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/g,w=>words.indexOf(w))
-    .replace(/\b(?:i|ate|had|drank|plan(?:ning)?|will|eat|later|today|actually|only|to)\b/g,' ').replace(/([a-z])\s+(?=\d)/g,'$1,');
   const notes=[],items=[];
+  const text=extractSnacks(raw.toLowerCase(),items,notes).replace(/[!?]|\.(?!\d)/g,' ').replace(/\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/g,w=>words.indexOf(w))
+    .replace(/\b(?:i|ate|had|drank|plan(?:ning)?|will|eat|later|today|actually|only|then|also|some|for|breakfast|lunch|dinner|to)\b/g,' ').replace(/([a-z])\s+(?=\d)/g,'$1,');
   for(const part of text.split(/\s*(?:[,;+]|\band\b|\bwith\b)\s*/).map(s=>s.trim()).filter(Boolean)){
     let matched=false;
     for(const [name,alias,base,serving,k,p,c,f] of FOODS){
@@ -28,6 +55,7 @@ function parseMeal(raw){
       else if(u&&!(base==='tbsp'&&/^(tbsp|tablespoons?)$/.test(u))&&!(base==='tsp'&&/^(tsp|teaspoons?)$/.test(u))&&u.replace(/s$/,'')!==base){notes.push('Check units for '+name+'.');break;}
       items.push({name,portion:round(amount)+' '+base,kcal:round(k*amount/serving),protein:round(p*amount/serving),carbs:round(c*amount/serving),fat:round(f*amount/serving)});break;
     }
+    if(!matched && remembered.has(part)){const food=remembered.get(part); items.push({...food});notes.push(food.name+' uses your last saved portion ('+food.portion+').');continue;}
     if(!matched)notes.push('Add “'+part+'” manually.');
   }
   return {items,notes,planned:/\b(plan|planning|will|later|tomorrow)\b/i.test(raw)};
