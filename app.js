@@ -55,6 +55,7 @@ function settings(){
  const g=state.goals;
  return `<h1>Settings</h1><section class="card"><h2>Your goals</h2><p>${g?`${esc(g.mode)} · ${g.kcal} kcal · ${g.target} kg target`:'Choose a goal when you’re ready.'}</p>${g?`<p class="sub">${g.protein} g protein · ${g.carbs} g carbs · ${g.fat} g fat</p>`:''}${state.profile?`<p class="sub">Last maintenance estimate: ${energy(state.profile).maintenance} kcal/day</p>`:''}<div class="pair">${button('calculator','Calculate target','primary')}${button('goals','Edit manually')}</div></section>
  <section class="card"><h2>Daily reminder</h2><p class="sub">Add a repeating check-in to your calendar. Your calendar controls alerts.</p>${button('reminder','Create calendar reminder')}</section>
+ <section class="card"><h2>Food library</h2><p class="sub">Includes USDA SR Legacy foods and McDonald’s India (North and East) menu nutrition. Other restaurant dishes and packaged foods use estimated portions and recipes.</p></section>
  <section class="card"><h2>Journal backup</h2><p class="sub">Entries stay in this browser or Home Screen app. Export before removing it or clearing website data.</p><div class="pair">${button('export','Export backup')}${button('import','Restore backup')}</div><input hidden id="backup" type="file" accept=".json,application/json"></section>
  <section class="card"><h2>Home Screen</h2><p class="sub">Open in Safari, tap Share, then Add to Home Screen. Open the new icon before logging your first meal.</p><p class="sub" id="cacheState">${offline?'Ready for offline use':'Preparing offline access. Keep this screen online until ready.'}</p></section>`;
 }
@@ -62,7 +63,7 @@ function editMeal(existing,items,notes=[],planned=false,title=''){
  const m=existing??{id:id(),day:date,title,planned};items=items.map(i=>({...i}));
  function draw(){
  modal(existing?'Edit meal':'Review meal',txt('title','Meal',m.title||'Meal',1000)+dateInput(m.day)+select('status','Status',[['confirmed','Confirmed · eaten'],['planned','Planned']],m.planned?'planned':'confirmed')+
- notes.map(n=>`<p class="sub">${esc(n)}</p>`).join('')+
+ '<p class="sub">Review the estimated portions and edit any values from your food label.</p>'+notes.map(n=>`<p class="sub">${esc(n)}</p>`).join('')+
  items.map((v,i)=>`<fieldset class="card" data-item="${i}"><legend>Food ${i+1}</legend>${txt('name','Food name',v.name)}${txt('portion','Portion',v.portion)}<div class="pair">${metricKeys.map(k=>num(k,k==='kcal'?'Calories (kcal)':k+' (g)',v[k],0,20000)).join('')}</div>${button('removeItem','Remove food','link',String(i))}</fieldset>`).join('')+
  button('addItem','Add another food')+button('findFood','Search food library')+'<div id="libraryPanel"></div>'+(existing?button('deleteMeal','Delete meal','danger'):''),()=>{
  capture();if(!items.length)throw Error('Add at least one food.');if(!m.planned&&m.day>dayKey())throw Error('Future meals must stay planned.');
