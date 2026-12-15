@@ -139,13 +139,43 @@ function calculator(){
  f=>{const profile={mode:f.get('mode'),sex:f.get('sex'),...Object.fromEntries(['height','weight','age','activity','offset'].map(k=>[k,+f.get(k)]))};if(!profile.sex)throw Error('Choose a formula coefficient.');const e=energy(profile);if(e.kcal<1200||e.kcal>10000)throw Error('Estimate outside the supported range. Use individual targets instead.');goals(profile,e);return false;},'Calculate');
 }
 function download(name,body,type){let url=URL.createObjectURL(new Blob([body],{type})),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+async function reviewLibrarySentence(raw,remembered){
+ const plan=recognizeLibraryMeal(raw);
+ if(plan.groups.length&&!libraryCache){
+   try{
+     const response=await fetch('./food-library.json');
+     if(!response.ok)throw Error();
+     libraryCache=await response.json();
+   }catch{notify('Library unavailable. Reopen online once for offline recognition.');}
+ }
+ const usable=libraryCache&&plan.groups.length;
+ const result=parseMeal(usable?plan.rest:raw,remembered);
+ const planned=/\b(plan|planning|will|later|tomorrow)\b/i.test(raw);
+ function finish(){editMeal(null,result.items.length?result.items:[emptyFood()],result.notes,planned,raw);}
+ function resolve(index){
+   if(!usable||index>=plan.groups.length){finish();return;}
+   const group=plan.groups[index],options=group.options;
+   function add(option,amount){
+     if(!(amount>0&&amount<=10000))throw Error('Enter a portion above 0 and up to 10000.');
+     const row=libraryCache[option.id];
+     result.items.push({name:row[0],portion:round(amount)+' '+row[2],...Object.fromEntries(metricKeys.map((k,i)=>[k,round(amount*row[3+i]/100)]))});
+     resolve(index+1);
+   }
+   if(options.length===1&&options[0].amount>0&&options[0].amount<=10000){add(options[0],options[0].amount);return;}
+   const field=options.length>1?select('variant','Which food did you mean?',options.map((o,i)=>[i,esc(libraryCache[o.id][0])]),0):'';
+   function portion(i){const o=options[i],row=libraryCache[o.id];return num('weight','Amount ('+row[2]+')',o.amount>0&&o.amount<=10000?round(o.amount):'',0.01,10000);}
+   modal(group.phrase,field+'<div id="matchPortion">'+portion(0)+'</div>',f=>{add(options[Number(f.get('variant')||0)],Number(f.get('weight')));return false;},'Continue');
+   const dropdown=$('#fields select');if(dropdown)dropdown.onchange=()=>{$('#matchPortion').innerHTML=portion(+dropdown.value);};
+ }
+ resolve(0);
+}
 function action(act,rid){
  $('#fields').onclick=null;
  if(act==='review'){
    const raw=draft.trim();if(!raw){$('#mealText').focus();notify('Describe your meal first');return;}
    const remembered=new Map();
    for(const meal of state.meals.filter(m=>!m.planned).slice(-200))for(const item of meal.items)remembered.set(item.name.toLowerCase(),item);
-   const r=parseMeal(raw,remembered);editMeal(null,r.items.length?r.items:[emptyFood()],r.notes,r.planned,raw);
+   reviewLibrarySentence(raw,remembered).catch(err=>notify(err.message));
  }else if(act==='manual')editMeal(null,[emptyFood()]);
  else if(act==='library'){editMeal(null,[]);$('#fields [data-act="findFood"]').click();}
  else if(act==='editMeal'){const m=state.meals.find(v=>v.id===rid);editMeal({...m},m.items);}
